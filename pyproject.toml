@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "proxied-selenium"
+version = "0.1.0"
+description = "Utilities for running Selenium through authenticated HTTP proxies"
+readme = "README.md"
+license = {text = "CC0"}
+authors = [
+    {name = "Philip Orange", email = "git@philiporange.com"}
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Internet :: WWW/HTTP :: Browsers",
+    "Topic :: Software Development :: Testing",
+]
+requires-python = ">=3.8"
+dependencies = [
+    "selenium>=4.0.0",
+]
+
+[project.urls]
+"Homepage" = "https://github.com/philiporange/proxied-selenium"
+"Bug Reports" = "https://github.com/philiporange/proxied-selenium/issues"
+"Source" = "https://github.com/philiporange/proxied-selenium"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["proxied_selenium*"]
+
+[tool.setuptools.package-data]
+proxied_selenium = ["py.typed"]
