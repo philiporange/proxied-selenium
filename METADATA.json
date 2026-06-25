@@ -1,54 +1,41 @@
 {
   "name": "proxied-selenium",
-  "short_description": "Utilities for running Selenium through authenticated HTTP proxies by injecting credentials via a local proxy bridge.",
-  "long_description": "proxied-selenium solves the limitation where headless Chrome cannot respond to HTTP proxy authentication prompts (HTTP 407 errors). The project provides an AuthenticatedProxyBridge\u2014a local TCP proxy server that intercepts connection requests, injects authentication credentials (via Proxy-Authorization headers), and forwards traffic to the upstream authenticated proxy. This enables Selenium WebDriver to transparently use authenticated proxies. The package includes helper functions to integrate with Selenium's Chrome options configuration and supports optional proxy setup when credentials are available.",
+  "short_description": "Utilities for running Selenium through authenticated HTTP proxies by using a local proxy bridge.",
+  "long_description": "proxied-selenium solves the problem where headless Chrome cannot handle proxy authentication prompts (HTTP 407). The library provides an AuthenticatedProxyBridge that acts as a local, unauthenticated proxy server. This bridge intercepts connection requests from Selenium, injects the necessary Proxy-Authorization header with provided credentials, and forwards traffic to the upstream authenticated proxy. It includes context managers for easy setup/teardown, Selenium Chrome options integration, and thread-safe daemon thread operation. Useful for web scraping, automated testing, and browser automation when the traffic must route through corporate proxies or VPNs that require authentication.",
   "keywords": [
     "selenium",
-    "webdriver",
     "proxy",
-    "authenticated-proxy",
+    "authentication",
     "http-proxy",
-    "proxy-bridge",
+    "web-automation",
+    "web-scraping",
     "chrome",
     "headless-browser",
-    "browser-automation",
-    "testing",
-    "networking",
-    "proxy-authentication"
+    "proxy-bridge",
+    "context-manager",
+    "threading",
+    "socket-server",
+    "python"
   ],
   "primary_language": "Python",
   "languages": [
     "Python"
   ],
   "frameworks": [
-    "Selenium"
+    "Selenium 4.0+"
   ],
   "modules": [
     {
-      "path": "proxied_selenium/__init__.py",
-      "description": "Package initialization that exports the three main public APIs: AuthenticatedProxyBridge, apply_proxy_to_options, and maybe_proxy_context."
+      "path": "proxied_selenium/proxied_selenium.py",
+      "description": "Core implementation of the authenticated proxy bridge, including TCP server handler, CONNECT tunneling, and proxy credential injection logic."
     },
     {
-      "path": "proxied_selenium/proxied_selenium.py",
-      "description": "Core implementation providing AuthenticatedProxyBridge context manager that creates a local TCP proxy server, ProxyRequestHandler for handling CONNECT tunnels with credential injection, and helper functions for Selenium integration."
+      "path": "proxied_selenium/__init__.py",
+      "description": "Package exports for AuthenticatedProxyBridge, apply_proxy_to_options, and maybe_proxy_context utilities."
     },
     {
       "path": "example.py",
-      "description": "Demonstration script showing how to configure and use the proxy bridge with Selenium, including direct connection testing and proxy routing with IP verification."
+      "description": "Demonstration script showing how to use AuthenticatedProxyBridge with Selenium to verify IP address changes through a proxy."
     }
-  ],
-  "git": {
-    "is_repo": true,
-    "remote_url": "https://github.com/philiporange/proxied-selenium.git",
-    "github_name": "philiporange/proxied-selenium",
-    "default_branch": "master",
-    "last_commit": "2025-11-16T13:34:41+00:00"
-  },
-  "stats": {
-    "files": 11,
-    "lines_of_code": 341,
-    "size_bytes": 30893
-  },
-  "generated_at": "2025-12-06T23:23:34.950536",
-  "generator_version": "1.0.0"
+  ]
 }
