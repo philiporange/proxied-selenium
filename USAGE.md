@@ -1,137 +1,155 @@
-The `proxied_selenium` project provides utilities to run Selenium WebDriver through authenticated HTTP proxies, bypassing the limitation where headless Chrome cannot handle proxy authentication prompts (HTTP 407). It achieves this by running a local proxy bridge that injects credentials before forwarding traffic to the upstream authenticated proxy.
+# Usage
+
+`proxied_selenium` provides utilities for routing Selenium Chrome WebDriver traffic through an authenticated HTTP proxy by running a local, unauthenticated proxy bridge on `127.0.0.1`.
+
+## Python API
+
+All public symbols are exported from `proxied_selenium`:
+
+```python
+from proxied_selenium import (
+    AuthenticatedProxyBridge,
+    apply_proxy_to_options,
+    maybe_proxy_context,
+)
+```
 
 ### `AuthenticatedProxyBridge`
 
-The `AuthenticatedProxyBridge` is a context manager that sets up a local, unauthenticated proxy server. This local server intercepts connection requests from Selenium, injects the necessary `Proxy-Authorization` header using the provided credentials, and forwards the request to the upstream authenticated proxy.
-
-#### Initialization and Usage
-
-To use the bridge, you must provide the host, port, username, and password for the upstream authenticated proxy. It must be used within a `with` statement to ensure the local proxy server is started and properly shut down.
+Context manager that starts a local threaded TCP proxy server on `127.0.0.1` (ephemeral port) and forwards HTTP `CONNECT` tunnels to an upstream proxy with a Basic `Proxy-Authorization` header.
 
 ```python
-from proxied_selenium import AuthenticatedProxyBridge
+class AuthenticatedProxyBridge:
+    def __init__(
+        self,
+        upstream_host: str,
+        upstream_port: str,
+        username: str,
+        password: str,
+    )
 
-# Replace with your actual proxy details
-UPSTREAM_HOST = "proxy.example.com"
-UPSTREAM_PORT = "8080"
-USERNAME = "user"
-PASSWORD = "password"
-
-try:
-    with AuthenticatedProxyBridge(
-        upstream_host=UPSTREAM_HOST,
-        upstream_port=UPSTREAM_PORT,
-        username=USERNAME,
-        password=PASSWORD
-    ) as bridge:
-        print(f"Local proxy bridge started at: {bridge.proxy_url}")
-        # Use bridge.proxy_url to configure Selenium options
-        # ...
-except RuntimeError as e:
-    print(f"Error initializing bridge: {e}")
+    @property
+    def proxy_url(self) -> str:
+        ...
 ```
 
-*   The `AuthenticatedProxyBridge` is initialized with the upstream proxy details (`upstream_host`, `upstream_port`) and authentication credentials (`username`, `password`).
-*   It raises a `RuntimeError` if any required proxy credentials are missing during initialization.
-*   When entering the context (`__enter__`), it starts a local TCP server on `127.0.0.1` on an ephemeral port in a separate daemon thread.
-*   When exiting the context (`__exit__`), it gracefully shuts down the local server and joins the thread.
+Behavior:
 
-#### Accessing the Local Proxy URL
+- Raises `RuntimeError("Proxy credentials missing; set PROXY_* values.")` if any of `upstream_host`, `upstream_port`, `username`, or `password` is falsy.
+- Converts `upstream_port` to `int` during initialization.
+- On `__enter__`, binds a threaded TCP server (`daemon_threads = True`, `allow_reuse_address = True`) to `127.0.0.1:0` and starts serving in a daemon thread.
+- `proxy_url` returns `f"http://{self.listen_host}:{self.listen_port}"` (e.g. `http://127.0.0.1:54321`). Access it inside the `with` block, as `listen_port` is `None` before entering.
+- On `__exit__`, calls `shutdown()` and `server_close()` on the server and joins the server thread with a 2-second timeout.
 
-The local URL where the bridge is listening can be accessed via the `proxy_url` property. This is the URL that must be passed to Selenium's Chrome options.
-
-```python
-from proxied_selenium import AuthenticatedProxyBridge
-
-# Example setup (using dummy data)
-UPSTREAM_HOST = "proxy.example.com"
-UPSTREAM_PORT = "8080"
-USERNAME = "user"
-PASSWORD = "password"
-
-with AuthenticatedProxyBridge(
-    upstream_host=UPSTREAM_HOST,
-    upstream_port=UPSTREAM_PORT,
-    username=USERNAME,
-    password=PASSWORD
-) as bridge:
-    local_proxy_url = bridge.proxy_url
-    print(f"The URL to configure in Chrome options is: {local_proxy_url}")
-    # Expected output format: http://127.0.0.1:#####
-```
-
-*   The `proxy_url` property returns the full URL string (e.g., `"http://127.0.0.1:12345"`) pointing to the running local proxy bridge.
-
-### `apply_proxy_to_options`
-
-This function is a helper used to correctly configure Selenium's Chrome options (`Options`) to use the local proxy URL provided by the `AuthenticatedProxyBridge`.
+Example:
 
 ```python
+from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from proxied_selenium import AuthenticatedProxyBridge, apply_proxy_to_options
 
-# Setup dummy proxy details
-UPSTREAM_HOST = "proxy.example.com"
-UPSTREAM_PORT = "8080"
-USERNAME = "user"
-PASSWORD = "password"
-
-options = Options()
-options.add_argument("--headless")
-
 with AuthenticatedProxyBridge(
-    upstream_host=UPSTREAM_HOST,
-    upstream_port=UPSTREAM_PORT,
-    username=USERNAME,
-    password=PASSWORD
+    upstream_host="proxy.example.com",
+    upstream_port="8080",
+    username="your_username",
+    password="your_password",
 ) as bridge:
+    options = Options()
+    options.add_argument("--headless")
     apply_proxy_to_options(options, bridge.proxy_url)
 
-    # Check if the arguments were added
-    print(options.arguments)
-    # Expected output includes:
-    # '--proxy-server=http://127.0.0.1:#####', '--proxy-bypass-list=<-loopback>'
+    with webdriver.Chrome(options=options) as driver:
+        driver.get("https://httpbin.org/ip")
+        print(driver.page_source)
 ```
 
-*   `apply_proxy_to_options` takes a `selenium.webdriver.chrome.options.Options` object and the `proxy_url` string.
-*   It adds the `--proxy-server={proxy_url}` argument to direct traffic to the local bridge.
-*   It also adds `--proxy-bypass-list=<-loopback>` to ensure local traffic bypasses the proxy, which is generally good practice.
-*   If `proxy_url` is `None`, no arguments are added.
+### `apply_proxy_to_options`
+
+Configures a `selenium.webdriver.chrome.options.Options` instance to route traffic through the local bridge.
+
+```python
+def apply_proxy_to_options(
+    chrome_options: Options,
+    proxy_url: Optional[str],
+) -> None
+```
+
+Behavior:
+
+- When `proxy_url` is truthy, appends:
+  - `--proxy-server={proxy_url}`
+  - `--proxy-bypass-list=<-loopback>`
+- When `proxy_url` is `None` or empty, leaves `chrome_options` unchanged.
 
 ### `maybe_proxy_context`
 
-The `maybe_proxy_context` is a convenience context manager that simplifies conditional proxy setup. It checks if all required proxy credentials are provided; if so, it initializes and yields an `AuthenticatedProxyBridge`; otherwise, it yields `None`.
+Context manager that conditionally starts an `AuthenticatedProxyBridge` only when all four proxy parameters are truthy.
 
 ```python
-from proxied_selenium import maybe_proxy_context
-from selenium.webdriver.chrome.options import Options
-
-# Scenario 1: Credentials provided
-PROXY_HOST_1 = "host.com"
-PROXY_PORT_1 = "8080"
-USER_1 = "u"
-PASS_1 = "p"
-
-with maybe_proxy_context(PROXY_HOST_1, PROXY_PORT_1, USER_1, PASS_1) as bridge_1:
-    print(f"Bridge 1 created: {bool(bridge_1)}")
-    if bridge_1:
-        options_1 = Options()
-        # apply_proxy_to_options(options_1, bridge_1.proxy_url)
-
-# Scenario 2: Missing credentials (e.g., port is missing)
-PROXY_HOST_2 = "host.com"
-PROXY_PORT_2 = ""
-USER_2 = "u"
-PASS_2 = "p"
-
-with maybe_proxy_context(PROXY_HOST_2, PROXY_PORT_2, USER_2, PASS_2) as bridge_2:
-    print(f"Bridge 2 created: {bool(bridge_2)}")
-    if bridge_2:
-        # This block will not execute
-        pass
+@contextmanager
+def maybe_proxy_context(
+    proxy_host: str,
+    proxy_port: str,
+    username: str,
+    password: str,
+)
 ```
 
-*   This context manager is useful when proxy configuration is optional, often sourced from environment variables.
-*   It checks if all four arguments (`proxy_host`, `proxy_port`, `username`, `password`) are truthy.
-*   If all are present, it behaves exactly like `AuthenticatedProxyBridge`.
-*   If any are missing, it yields `None`, allowing the user to conditionally apply proxy settings.
+Behavior:
+
+- If `all([proxy_host, proxy_port, username, password])` is true, enters `AuthenticatedProxyBridge(proxy_host, proxy_port, username, password)` and yields the bridge instance.
+- Otherwise, yields `None`.
+
+Example:
+
+```python
+import os
+from selenium.webdriver.chrome.options import Options
+from proxied_selenium import apply_proxy_to_options, maybe_proxy_context
+
+with maybe_proxy_context(
+    proxy_host=os.environ.get("PROXY_HOST"),
+    proxy_port=os.environ.get("PROXY_PORT"),
+    username=os.environ.get("PROXY_USERNAME"),
+    password=os.environ.get("PROXY_PASSWORD"),
+) as bridge:
+    options = Options()
+    options.add_argument("--headless")
+    if bridge:
+        apply_proxy_to_options(options, bridge.proxy_url)
+```
+
+## Running the Example Script
+
+`example.py` tests both a direct headless Chrome connection and a proxied connection against `https://httpbin.org/ip` and compares the reported IP addresses.
+
+1. Install dependencies (including `python-dotenv` for `.env` loading):
+
+```bash
+pip install -r requirements.txt
+```
+
+2. Create a `.env` file in the repository root based on `.env.example`:
+
+```dotenv
+PROXY_HOST=proxy.example.com
+PROXY_PORT=8080
+PROXY_USERNAME=your_username
+PROXY_PASSWORD=your_password
+```
+
+3. Run the script:
+
+```bash
+python3 example.py
+```
+
+If `.env` is absent or any of `PROXY_HOST`, `PROXY_PORT`, `PROXY_USERNAME`, or `PROXY_PASSWORD` is unset, `example.py` runs only the direct connection test and skips the proxy test.
+
+## Protocol Constraints and Troubleshooting
+
+- **HTTPS / `CONNECT` only:** The local bridge only handles HTTP `CONNECT` requests. Plain HTTP (non-`CONNECT`) proxy requests receive `HTTP/1.1 405 Only CONNECT supported by proxy helper`.
+- **Upstream unreachable (`502 Failed to reach upstream proxy`):** Raised when the bridge cannot open a TCP connection to `(upstream_host, upstream_port)` within the 30-second socket timeout. Check host, port, and network connectivity.
+- **Upstream rejected tunnel (`502 Upstream proxy refused tunnel`):** Raised when the upstream proxy does not return an HTTP `200` status for the `CONNECT` request (for example, invalid username/password or proxy access restrictions).
+- **Idle tunnel timeout:** Active tunnels are relayed with a 30-second `select` timeout; idle connections close after 30 seconds without data in either direction.
+- **Missing credentials (`RuntimeError`):** `AuthenticatedProxyBridge` requires all four arguments (`upstream_host`, `upstream_port`, `username`, `password`) to be non-empty. Use `maybe_proxy_context` if proxying is optional.
